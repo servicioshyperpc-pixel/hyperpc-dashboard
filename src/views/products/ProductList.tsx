@@ -410,6 +410,15 @@ const resultStatusMeta = (
   return map[key] || { label: raw || 'Sin estado', variant: 'default' };
 };
 
+// Ripley procesa el import de forma asíncrona: "updated" solo significa que lo
+// aceptó para procesar, no que ya se vea en el sitio.
+const channelStatusMeta = (entry: { marketplace: string; status: string; payload?: unknown }) =>
+  entry.marketplace === 'ripley' &&
+  entry.status === 'updated' &&
+  (entry.payload as { publishStatus?: string } | undefined)?.publishStatus === 'processing'
+    ? { label: 'Enviado (Ripley procesa)', variant: 'info' as const }
+    : resultStatusMeta(entry.status);
+
 const emptyForm = {
   title: '',
   description: '',
@@ -1002,7 +1011,16 @@ export const ProductList: React.FC = () => {
     }
   };
 
+  // Al cambiar canales o campos, los resultados de la corrida anterior ya no
+  // corresponden: se mostraban como si fueran de los canales recién marcados.
+  const clearBulkUpdateOutcome = () => {
+    setBulkResults([]);
+    setBulkNotice(null);
+    setBulkError(null);
+  };
+
   const toggleBulkUpdateMarketplace = (marketplace: MarketplaceKey) => {
+    clearBulkUpdateOutcome();
     const isSelected = bulkUpdateMarketplaces.includes(marketplace);
     setBulkUpdateMarketplaces((current) =>
       isSelected ? current.filter((item) => item !== marketplace) : [...current, marketplace],
@@ -1636,7 +1654,7 @@ export const ProductList: React.FC = () => {
                                   <div key={`${result.sku}-${entry.marketplace}`} className="min-w-0 rounded-xl border border-gray-200 bg-gray-50 px-3 py-2">
                                     <div className="flex items-center justify-between gap-2">
                                       <span className="truncate text-sm font-medium text-gray-900">{MARKETPLACE_LABELS[entry.marketplace]}</span>
-                                      <Badge variant={resultStatusMeta(entry.status).variant}>{resultStatusMeta(entry.status).label}</Badge>
+                                      <Badge variant={channelStatusMeta(entry).variant}>{channelStatusMeta(entry).label}</Badge>
                                     </div>
                                     {missing.length > 0 ? (
                                       <div className="mt-2 space-y-1.5">
@@ -1721,6 +1739,7 @@ export const ProductList: React.FC = () => {
                             checked={bulkUpdateDefaultFields.includes(field as BulkUpdateField)}
                             onChange={() => {
                               const f = field as BulkUpdateField;
+                              clearBulkUpdateOutcome();
                               setBulkUpdateDefaultFields(prev =>
                                 prev.includes(f) ? prev.filter(x => x !== f) : [...prev, f]
                               );
@@ -1818,7 +1837,7 @@ export const ProductList: React.FC = () => {
                                   <div key={`${result.sku}-${entry.marketplace}`} className="min-w-0 rounded-xl border border-gray-200 bg-gray-50 px-3 py-2">
                                     <div className="flex items-center justify-between gap-2">
                                       <span className="truncate text-sm font-medium text-gray-900">{MARKETPLACE_LABELS[entry.marketplace]}</span>
-                                      <Badge variant={resultStatusMeta(entry.status).variant}>{resultStatusMeta(entry.status).label}</Badge>
+                                      <Badge variant={channelStatusMeta(entry).variant}>{channelStatusMeta(entry).label}</Badge>
                                     </div>
                                     {missing.length > 0 ? (
                                       <div className="mt-2 space-y-1.5">
