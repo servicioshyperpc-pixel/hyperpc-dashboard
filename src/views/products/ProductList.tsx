@@ -10,6 +10,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Download,
   Image as ImageIcon,
   Pencil,
   RefreshCw,
@@ -1038,6 +1039,33 @@ export const ProductList: React.FC = () => {
     }
   };
 
+  const [isDownloadingMeli, setIsDownloadingMeli] = useState(false);
+
+  const downloadMeliDescriptions = async () => {
+    setIsDownloadingMeli(true);
+    try {
+      const { data } = await axiosInstance.post<Array<{ sku: string; description: string; error?: string }>>(
+        '/catalog/products/meli-descriptions',
+        { skus: selectedSkus },
+        { timeout: 180000 },
+      );
+      const cell = (value: string) => `"${String(value ?? '').replace(/"/g, '""')}"`;
+      const rows = data.map((row) => [row.sku, row.error ? `ERROR: ${row.error}` : row.description].map(cell).join(';'));
+      // BOM para que Excel abra el UTF-8 con acentos correctos.
+      const csv = '\uFEFF' + ['SKU;Descripcion MercadoLibre', ...rows].join('\r\n');
+      const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `descripciones-meli-${new Date().toISOString().slice(0, 10)}.csv`;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      window.alert(`No se pudo descargar: ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      setIsDownloadingMeli(false);
+    }
+  };
+
   const toggleBulkUpdateMarketplaceExpanded = (marketplace: MarketplaceKey) => {
     setExpandedBulkUpdateMarketplaces((current) =>
       current.includes(marketplace)
@@ -1384,6 +1412,15 @@ export const ProductList: React.FC = () => {
           >
             <Upload className="w-4 h-4" />
             Importar Excel
+          </Button>
+          <Button
+            variant="secondary"
+            className="gap-2"
+            disabled={selectedSkus.length === 0 || isDownloadingMeli}
+            onClick={() => void downloadMeliDescriptions()}
+          >
+            <Download className="w-4 h-4" />
+            {isDownloadingMeli ? 'Descargando…' : `Descargar texto MeLi${selectedSkus.length ? ` (${selectedSkus.length})` : ''}`}
           </Button>
         </div>
       </Card>
