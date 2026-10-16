@@ -1040,13 +1040,14 @@ export const ProductList: React.FC = () => {
   };
 
   const [isDownloadingMeli, setIsDownloadingMeli] = useState(false);
+  const [isMeliDownloadModalOpen, setIsMeliDownloadModalOpen] = useState(false);
 
-  const downloadMeliDescriptions = async () => {
+  const downloadMeliDescriptions = async (scope: 'selected' | 'all') => {
     setIsDownloadingMeli(true);
     try {
       const { data } = await axiosInstance.post<Array<{ sku: string; description: string; error?: string }>>(
         '/catalog/products/meli-descriptions',
-        { skus: selectedSkus },
+        scope === 'all' ? { allMeli: true } : { skus: selectedSkus },
         { timeout: 180000 },
       );
       const cell = (value: string) => `"${String(value ?? '').replace(/"/g, '""')}"`;
@@ -1056,9 +1057,10 @@ export const ProductList: React.FC = () => {
       const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
       const link = document.createElement('a');
       link.href = url;
-      link.download = `descripciones-meli-${new Date().toISOString().slice(0, 10)}.csv`;
+      link.download = `descripciones-meli-${scope === 'all' ? 'todos' : 'seleccionados'}-${new Date().toISOString().slice(0, 10)}.csv`;
       link.click();
       URL.revokeObjectURL(url);
+      setIsMeliDownloadModalOpen(false);
     } catch (error) {
       window.alert(`No se pudo descargar: ${error instanceof Error ? error.message : String(error)}`);
     } finally {
@@ -1416,11 +1418,11 @@ export const ProductList: React.FC = () => {
           <Button
             variant="secondary"
             className="gap-2"
-            disabled={selectedSkus.length === 0 || isDownloadingMeli}
-            onClick={() => void downloadMeliDescriptions()}
+            disabled={isDownloadingMeli}
+            onClick={() => setIsMeliDownloadModalOpen(true)}
           >
             <Download className="w-4 h-4" />
-            {isDownloadingMeli ? 'Descargando…' : `Descargar texto MeLi${selectedSkus.length ? ` (${selectedSkus.length})` : ''}`}
+            {isDownloadingMeli ? 'Descargando…' : 'Descargar texto MeLi'}
           </Button>
         </div>
       </Card>
@@ -2586,6 +2588,47 @@ export const ProductList: React.FC = () => {
             </div>
           </aside>
         </>
+      )}
+
+      {isMeliDownloadModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="w-full max-w-md rounded-xl bg-white shadow-xl">
+            <div className="flex items-center justify-between border-b border-gray-200 px-5 py-4">
+              <h2 className="text-lg font-semibold text-gray-950">Descargar texto MercadoLibre</h2>
+              <button
+                type="button"
+                onClick={() => setIsMeliDownloadModalOpen(false)}
+                className="text-gray-500 hover:text-gray-900"
+                disabled={isDownloadingMeli}
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="space-y-3 px-5 py-4">
+              <p className="text-sm text-gray-600">
+                Descarga un CSV con el SKU y la descripción en texto plano tal como se envía a MercadoLibre.
+              </p>
+              <Button
+                variant="secondary"
+                className="w-full justify-center gap-2"
+                disabled={isDownloadingMeli || selectedSkus.length === 0}
+                onClick={() => void downloadMeliDescriptions('selected')}
+              >
+                <Download className="w-4 h-4" />
+                Seleccionados ({selectedSkus.length})
+              </Button>
+              <Button
+                className="w-full justify-center gap-2"
+                disabled={isDownloadingMeli}
+                onClick={() => void downloadMeliDescriptions('all')}
+              >
+                <Download className="w-4 h-4" />
+                Todos los publicados en MercadoLibre
+              </Button>
+              {isDownloadingMeli && <p className="text-center text-sm text-gray-500">Descargando…</p>}
+            </div>
+          </div>
+        </div>
       )}
 
       {isImportModalOpen && (
