@@ -302,6 +302,12 @@ const CATALOG_PAGE_SIZE = 100;
 const MARKETPLACE_STATUS_SYNC_LIMIT = 20;
 // Consulta en vivo 5 marketplaces por SKU: con 20 SKUs supera el timeout global de 10s.
 const MARKETPLACE_STATUS_SYNC_TIMEOUT_MS = 180000;
+const CATALOG_SYNC_MAX_WAIT_MS = 6 * 60 * 1000;
+
+interface CatalogSyncState {
+  running: boolean;
+  results: Record<string, { success: boolean; published: number; unpublished: number; warning?: string; error?: string }>;
+}
 
 const formatCurrency = (amount: number) =>
   new Intl.NumberFormat('es-CL', {
@@ -561,34 +567,38 @@ export const ProductList: React.FC = () => {
     setCurrentPage(1);
   }, [categoryFilter, searchQuery, stockFilter, stockSort]);
 
+  // Sincroniza TODO el catálogo (no solo la página). Corre en segundo plano en
+  // el backend: se inicia y se consulta el avance hasta que termina.
   const syncMarketplaceStatus = async () => {
-    if (catalog.items.length === 0) return;
     setIsSyncing(true);
-    setSyncNotice(null);
+    setSyncNotice('Sincronizando todo el catálogo en los 5 marketplaces. Tarda 1 a 2 minutos…');
     try {
-      const skus = catalog.items.slice(0, MARKETPLACE_STATUS_SYNC_LIMIT).map((item) => item.sku);
-      const { data } = await axiosInstance.post<Record<string, Record<string, { exists: boolean; externalId: string | null }>>>('/marketplace-sync/status', { skus }, { timeout: MARKETPLACE_STATUS_SYNC_TIMEOUT_MS });
-
-      setCatalog((prev) => ({
-        ...prev,
-        items: prev.items.map((item) => ({
-          ...item,
-          publications: item.publications.map((pub) => {
-            const syncResult = data[item.sku]?.[pub.marketplace];
-            if (!syncResult) return pub;
-            return {
-              ...pub,
-              existsInMarketplace: syncResult.exists,
-              externalProductId: syncResult.externalId,
-              lastSyncedAt: new Date().toISOString(),
-            };
-          }),
-        })),
-      }));
-      setSyncNotice(`Sincronización ligera completada para ${skus.length} SKU(s).`);
+      const deadline = Date.now() + CATALOG_SYNC_MAX_WAIT_MS;
+      let { data: state } = await axiosInstance.post<CatalogSyncState>('/marketplace-sync/catalog-status', undefined, { timeout: 30000 });
+      while (state.running) {
+        if (Date.now() > deadline) throw new Error('La sincronización está tardando demasiado');
+        await new Promise((resolve) => window.setTimeout(resolve, 3000));
+        // Un corte puntual de red no debe abortar: se vuelve a consultar.
+        const response = await axiosInstance.get<CatalogSyncState>('/marketplace-sync/catalog-status').catch(() => null);
+        if (!response) continue;
+        state = response.data;
+        if (state.running) {
+          setSyncNotice(`Sincronizando todo el catálogo: ${Object.keys(state.results).length} de ${MARKETPLACES.length} marketplaces listos…`);
+        }
+      }
+      const results = Object.entries(state.results);
+      if (results.length === 0) throw new Error('El servidor se reinició durante la sincronización');
+      const summary = results.map(([marketplace, result]) => {
+        const name = marketplace.charAt(0).toUpperCase() + marketplace.slice(1);
+        if (!result.success) return `${name}: falló (${result.error})`;
+        return `${name}: ${result.published} publicados${result.warning ? ` (${result.warning})` : ''}`;
+      });
+      const hasFailures = results.some(([, result]) => !result.success);
+      setSyncNotice(`${hasFailures ? 'Sincronización con errores' : 'Catálogo sincronizado'} — ${summary.join(' · ')}`);
+      await loadCatalog();
     } catch (error) {
       console.error('Error syncing marketplace status:', error);
-      setSyncNotice('No se pudo completar la sincronización ligera de marketplaces.');
+      setSyncNotice(`No se pudo completar la sincronización de marketplaces: ${error instanceof Error ? error.message : 'error desconocido'}`);
     } finally {
       setIsSyncing(false);
     }
@@ -1500,7 +1510,7 @@ export const ProductList: React.FC = () => {
         <button
           type="button"
           onClick={() => void syncMarketplaceStatus()}
-          disabled={isSyncing || isLoading || catalog.items.length === 0}
+          disabled={isSyncing || isLoading}
           className="inline-flex items-center gap-1.5 rounded-full border border-gray-200 bg-white px-4 py-1.5 text-sm font-medium text-gray-600 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
