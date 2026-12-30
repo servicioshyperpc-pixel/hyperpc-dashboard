@@ -300,6 +300,8 @@ const VALIDATION_META: Record<
 
 const CATALOG_PAGE_SIZE = 100;
 const MARKETPLACE_STATUS_SYNC_LIMIT = 20;
+// Consulta en vivo 5 marketplaces por SKU: con 20 SKUs supera el timeout global de 10s.
+const MARKETPLACE_STATUS_SYNC_TIMEOUT_MS = 180000;
 
 const formatCurrency = (amount: number) =>
   new Intl.NumberFormat('es-CL', {
@@ -565,7 +567,7 @@ export const ProductList: React.FC = () => {
     setSyncNotice(null);
     try {
       const skus = catalog.items.slice(0, MARKETPLACE_STATUS_SYNC_LIMIT).map((item) => item.sku);
-      const { data } = await axiosInstance.post<Record<string, Record<string, { exists: boolean; externalId: string | null }>>>('/marketplace-sync/status', { skus });
+      const { data } = await axiosInstance.post<Record<string, Record<string, { exists: boolean; externalId: string | null }>>>('/marketplace-sync/status', { skus }, { timeout: MARKETPLACE_STATUS_SYNC_TIMEOUT_MS });
 
       setCatalog((prev) => ({
         ...prev,
@@ -601,7 +603,7 @@ export const ProductList: React.FC = () => {
     if (uniqueSkus.length === 0) return;
     setIsBulkStatusRefreshing(true);
     try {
-      const { data } = await axiosInstance.post<Record<string, Record<string, { exists: boolean; externalId: string | null }>>>('/marketplace-sync/status', { skus: uniqueSkus });
+      const { data } = await axiosInstance.post<Record<string, Record<string, { exists: boolean; externalId: string | null }>>>('/marketplace-sync/status', { skus: uniqueSkus }, { timeout: MARKETPLACE_STATUS_SYNC_TIMEOUT_MS });
 
       setCatalog((prev) => ({
         ...prev,
